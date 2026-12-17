@@ -233,6 +233,23 @@
   #xmas-start{ margin-top:1rem; }
   #xmas-note{ display:none; margin-top:1.2rem; white-space:pre-line; font-style:italic; color:var(--gold-soft); }
 
+  /* ---------- NEW YEAR: last 10 seconds + fireworks ---------- */
+  #ny-overlay{ position:fixed; inset:0; z-index:9990; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    pointer-events:none; background:rgba(20,2,6,0.85); text-align:center; overflow:hidden; }
+  #ny-overlay canvas{ position:absolute; inset:0; width:100%; height:100%; }
+  .ny-count{ font-family:'Cormorant Garamond',serif; font-size:min(45vw,16rem); line-height:1; color:var(--gold-soft);
+    text-shadow:0 0 40px rgba(201,164,106,0.8); animation:ny-pop 1s ease-out; }
+  @keyframes ny-pop{ from{ transform:scale(1.8); opacity:0; } 30%{ opacity:1; } to{ transform:scale(1); } }
+  .ny-year{ position:relative; font-family:'Cormorant Garamond',serif; font-size:clamp(4.5rem,24vw,11rem); line-height:1; color:var(--gold-soft);
+    animation:ny-glow 0.6s ease-in-out infinite alternate; }
+  .ny-title{ position:relative; font-family:'Cormorant Garamond',serif; font-size:clamp(2rem,8vw,4.2rem); color:#fff; padding:0 1rem;
+    animation:ny-glow 0.6s ease-in-out infinite alternate; }
+  @keyframes ny-glow{ from{ text-shadow:0 0 18px #ff6b8b, 0 0 36px #c9a46a; } to{ text-shadow:0 0 34px #ffd36e, 0 0 70px #ff6b8b; transform:scale(1.05); } }
+  #ny-overlay.flash::before{ content:''; position:absolute; inset:0; background:#fff; animation:ny-flash 0.9s ease-out forwards; }
+  @keyframes ny-flash{ to{ opacity:0; } }
+  body.ny-party .garland span{ animation:ny-blink 0.2s steps(2) infinite; }
+  @keyframes ny-blink{ 50%{ opacity:0.2; filter:hue-rotate(180deg); } }
+
   @media (prefers-reduced-motion: reduce){ *{ animation:none !important; transition:none !important; } .snowflake{ display:none; } }
 </style>
 </head>
@@ -1409,6 +1426,88 @@ const STICK_SCENES = {
   startBtn.addEventListener('click', start);
   status.textContent = 'Drag your finger, or use the arrow keys.';
   draw(); drawMessage('Tap here to start 🎁');
+})();
+
+/* ---------------- new year: 10-second countdown, then fireworks ----------------
+   Runs only if the site is open on Dec 31 (or opened in the first minute of Jan 1),
+   using her phone's own clock. Preview it any time by adding ?nytest to the link. */
+function fireworks(cv, ms){
+  const ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1;
+  const colors = ['#ffd36e','#ff6b8b','#e8b4bc','#7fe3a0','#9fd4ff','#ffffff','#c9a46a'];
+  let parts = [], nextBurst = 0;
+  const end = performance.now() + ms;
+  function size(){ cv.width = innerWidth*dpr; cv.height = innerHeight*dpr; }
+  size(); addEventListener('resize', size);
+  function burst(){
+    const x = cv.width*(0.12 + Math.random()*0.76), y = cv.height*(0.12 + Math.random()*0.45);
+    const c = colors[Math.floor(Math.random()*colors.length)];
+    for(let i=0;i<80;i++){
+      const a = Math.random()*Math.PI*2, s = (1.5 + Math.random()*5)*dpr;
+      parts.push({ x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:1, c });
+    }
+  }
+  function frame(t){
+    if(!cv.isConnected) return;
+    ctx.globalCompositeOperation = 'destination-out';   // fade old frame -> trails
+    ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.globalCompositeOperation = 'lighter';
+    if(t < end && t > nextBurst){ burst(); if(Math.random() < 0.5) burst(); nextBurst = t + 220 + Math.random()*330; }
+    parts = parts.filter(p=>{
+      p.x += p.vx; p.y += p.vy; p.vy += 0.05*dpr; p.vx *= 0.985; p.vy *= 0.985; p.life -= 0.011;
+      ctx.globalAlpha = Math.max(p.life, 0); ctx.fillStyle = p.c;
+      ctx.fillRect(p.x, p.y, 2.6*dpr, 2.6*dpr);
+      return p.life > 0;
+    });
+    ctx.globalAlpha = 1;
+    if(t < end || parts.length) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+function celebrateNewYear(overlay, year){
+  overlay.innerHTML = '';
+  overlay.classList.add('flash');
+  const cv = document.createElement('canvas');
+  overlay.appendChild(cv);
+  overlay.appendChild(el('div', 'ny-year', String(year)));
+  overlay.appendChild(el('div', 'ny-title', 'Happy New Year, my love 💗'));
+  document.body.classList.add('ny-party');
+  document.getElementById('xmas-banner').textContent = '✨ Happy New Year, my love ✨';
+  flowerRain(['✨','💗','🎉','🎆','🥂']);
+  setTimeout(()=> flowerRain(['✨','💗','🎉','🎇','⭐']), 3000);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches) fireworks(cv, 40000);
+  function close(){
+    overlay.style.transition = 'opacity 1.2s ease'; overlay.style.opacity = '0';
+    setTimeout(()=> overlay.remove(), 1300);
+    document.body.classList.remove('ny-party');
+  }
+  overlay.style.pointerEvents = 'auto';   // tap anywhere to close early
+  overlay.addEventListener('click', close);
+  setTimeout(close, 45000);
+}
+
+function startNewYearCountdown(target, year = new Date(target).getFullYear()){
+  let overlay = null, shown = -1;
+  const iv = setInterval(()=>{
+    const left = target - Date.now();
+    if(left > 10000) return;
+    if(!overlay){ overlay = el('div'); overlay.id = 'ny-overlay'; document.body.appendChild(overlay); }
+    if(left > 0){
+      const n = Math.ceil(left/1000);
+      if(n !== shown){ shown = n; overlay.innerHTML = ''; overlay.appendChild(el('div', 'ny-count', String(n))); }
+      return;
+    }
+    clearInterval(iv);
+    celebrateNewYear(overlay, year);
+  }, 100);
+}
+
+(function initNewYear(){
+  const now = new Date();
+  if(/[?&]nytest/.test(location.search)) return startNewYearCountdown(Date.now() + 12000, now.getFullYear() + 1);
+  const target = new Date(now.getFullYear() + (now.getMonth() === 11 ? 1 : 0), 0, 1).getTime();
+  const left = target - now.getTime();
+  if(left <= 86400000 && left > -60000) startNewYearCountdown(target); // Dec 31, or first minute of Jan 1
 })();
 </script>
 </body>
