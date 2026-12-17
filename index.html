@@ -245,6 +245,7 @@
   .ny-title{ position:relative; font-family:'Cormorant Garamond',serif; font-size:clamp(2rem,8vw,4.2rem); color:#fff; padding:0 1rem;
     animation:ny-glow 0.6s ease-in-out infinite alternate; }
   @keyframes ny-glow{ from{ text-shadow:0 0 18px #ff6b8b, 0 0 36px #c9a46a; } to{ text-shadow:0 0 34px #ffd36e, 0 0 70px #ff6b8b; transform:scale(1.05); } }
+  .ny-hint{ position:relative; margin-top:1.4rem; font-style:italic; color:var(--rose); font-size:1.05rem; }
   #ny-overlay.flash::before{ content:''; position:absolute; inset:0; background:#fff; animation:ny-flash 0.9s ease-out forwards; }
   @keyframes ny-flash{ to{ opacity:0; } }
   body.ny-party .garland span{ animation:ny-blink 0.2s steps(2) infinite; }
@@ -1431,7 +1432,59 @@ const STICK_SCENES = {
 /* ---------------- new year: 10-second countdown, then fireworks ----------------
    Runs only if the site is open on Dec 31 (or opened in the first minute of Jan 1),
    using her phone's own clock. Preview it any time by adding ?nytest to the link. */
-function fireworks(cv, ms){
+/* Music: "Auld Lang Syne" (public domain) played as soft bells, synthesized in the
+   browser so there's no file to load, plus a boom for every firework burst. */
+let nyAudio = null;
+function unlockNyAudio(){ // phones only allow sound after a tap: call from a tap
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC) return;
+  if(!nyAudio) nyAudio = new AC();
+  if(nyAudio.state !== 'running') nyAudio.resume();
+  const s = nyAudio.createBufferSource(); // a silent blip, which iPhones need to start audio
+  s.buffer = nyAudio.createBuffer(1, 1, 22050); s.connect(nyAudio.destination); s.start();
+}
+const nyAudioReady = ()=> !!nyAudio && nyAudio.state === 'running';
+
+function nyMusic(ctx){
+  const master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
+  const N = { D4:293.66, E4:329.63, G4:392, A4:440, B4:493.88, D5:587.33, E5:659.25, G2:98, C3:130.81, D3:146.83 };
+  function tone(f, t, len, vol, parts){
+    for(const [mult, type, share] of parts){
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.value = f*mult;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol*share, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.6);
+      o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.7);
+    }
+  }
+  const beat = 60/84;
+  const tune = [['D4',1],
+    ['G4',1.5],['G4',.5],['G4',1],['B4',1],  ['A4',1.5],['G4',.5],['A4',1],['B4',1],
+    ['G4',1.5],['G4',.5],['B4',1],['D5',1],  ['E5',3],['E5',1],
+    ['D5',1.5],['B4',.5],['B4',1],['G4',1],  ['A4',1.5],['G4',.5],['A4',1],['B4',1],
+    ['G4',1.5],['E4',.5],['E4',1],['D4',1],  ['G4',3]];
+  const bass = ['G2','D3','G2','C3','G2','D3','C3','G2']; // one per bar
+  const start = ctx.currentTime + 0.15;
+  for(let rep=0; rep<2; rep++){              // twice ≈ 45 s, as long as the fireworks
+    let t = start + rep*32*beat;
+    for(const [n, b] of tune){ tone(N[n], t, b*beat*0.9, 0.22, [[1,'triangle',1],[2,'sine',0.35],[3,'sine',0.12]]); t += b*beat; }
+    bass.forEach((n, i)=> tone(N[n], start + rep*32*beat + (1 + i*4)*beat, 3.5*beat, 0.14, [[1,'sine',1]]));
+  }
+
+  const len = Math.floor(ctx.sampleRate*0.9), noise = ctx.createBuffer(1, len, ctx.sampleRate), d = noise.getChannelData(0);
+  for(let i=0;i<len;i++) d[i] = (Math.random()*2 - 1) * Math.pow(1 - i/len, 4);
+  return {
+    boom(){
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noise; f.type = 'lowpass'; f.frequency.value = 350 + Math.random()*900; g.gain.value = 0.5;
+      s.connect(f).connect(g).connect(master); s.start();
+    },
+    stop(){ master.gain.setTargetAtTime(0, ctx.currentTime, 0.4); setTimeout(()=> master.disconnect(), 3000); }
+  };
+}
+
+function fireworks(cv, ms, onBurst){
   const ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1;
   const colors = ['#ffd36e','#ff6b8b','#e8b4bc','#7fe3a0','#9fd4ff','#ffffff','#c9a46a'];
   let parts = [], nextBurst = 0;
@@ -1441,6 +1494,7 @@ function fireworks(cv, ms){
   function burst(){
     const x = cv.width*(0.12 + Math.random()*0.76), y = cv.height*(0.12 + Math.random()*0.45);
     const c = colors[Math.floor(Math.random()*colors.length)];
+    if(onBurst) onBurst();
     for(let i=0;i<80;i++){
       const a = Math.random()*Math.PI*2, s = (1.5 + Math.random()*5)*dpr;
       parts.push({ x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:1, c });
@@ -1475,26 +1529,41 @@ function celebrateNewYear(overlay, year){
   document.getElementById('xmas-banner').textContent = '✨ Happy New Year, my love ✨';
   flowerRain(['✨','💗','🎉','🎆','🥂']);
   setTimeout(()=> flowerRain(['✨','💗','🎉','🎇','⭐']), 3000);
-  if(!matchMedia('(prefers-reduced-motion: reduce)').matches) fireworks(cv, 40000);
+  let music = null, hint = null;
+  if(nyAudioReady()) music = nyMusic(nyAudio);
+  else { hint = el('div', 'ny-hint', 'tap anywhere for music 🔊'); overlay.appendChild(hint); }
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches) fireworks(cv, 40000, ()=> music && music.boom());
   function close(){
     overlay.style.transition = 'opacity 1.2s ease'; overlay.style.opacity = '0';
     setTimeout(()=> overlay.remove(), 1300);
     document.body.classList.remove('ny-party');
+    if(music) music.stop();
   }
-  overlay.style.pointerEvents = 'auto';   // tap anywhere to close early
-  overlay.addEventListener('click', close);
+  overlay.style.pointerEvents = 'auto';
+  overlay.addEventListener('click', ()=>{
+    if(!music){ unlockNyAudio(); if(nyAudio){ music = nyMusic(nyAudio); hint && hint.remove(); } return; } // first tap: music
+    close();                                                                                               // next tap: close
+  });
   setTimeout(close, 45000);
 }
 
 function startNewYearCountdown(target, year = new Date(target).getFullYear()){
   let overlay = null, shown = -1;
+  addEventListener('pointerdown', unlockNyAudio); // any tap on the site tonight enables the music
   const iv = setInterval(()=>{
     const left = target - Date.now();
     if(left > 10000) return;
-    if(!overlay){ overlay = el('div'); overlay.id = 'ny-overlay'; document.body.appendChild(overlay); }
+    if(!overlay){
+      overlay = el('div'); overlay.id = 'ny-overlay'; document.body.appendChild(overlay);
+      overlay.style.pointerEvents = 'auto'; // taps unlock sound instead of hitting buttons underneath
+    }
     if(left > 0){
       const n = Math.ceil(left/1000);
-      if(n !== shown){ shown = n; overlay.innerHTML = ''; overlay.appendChild(el('div', 'ny-count', String(n))); }
+      if(n !== shown){
+        shown = n; overlay.innerHTML = '';
+        overlay.appendChild(el('div', 'ny-count', String(n)));
+        if(!nyAudioReady()) overlay.appendChild(el('div', 'ny-hint', 'tap anywhere for sound 🔊'));
+      }
       return;
     }
     clearInterval(iv);
