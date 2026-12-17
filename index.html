@@ -229,7 +229,8 @@
   /* ---------- CATCH THE GIFTS ---------- */
   #xmas-canvas{ width:100%; max-width:380px; aspect-ratio:3/4; margin-top:1.2rem; border:1px solid var(--line);
     background:linear-gradient(#1c0309, #34091a); touch-action:none; display:block; }
-  #xmas-status{ min-height:1.6em; margin:0.8rem 0; }
+  #xmas-status{ min-height:1.6em; margin:0.8rem 0 0; }
+  #xmas-start{ margin-top:1rem; }
   #xmas-note{ display:none; margin-top:1.2rem; white-space:pre-line; font-style:italic; color:var(--gold-soft); }
 
   @media (prefers-reduced-motion: reduce){ *{ animation:none !important; transition:none !important; } .snowflake{ display:none; } }
@@ -377,8 +378,8 @@
 <section id="screen-xmas" class="screen">
   <button class="back-btn" data-home>&#8592; back to islands</button>
   <h2 style="font-size:clamp(1.4rem, 4.2vw, 2.1rem); max-width:24ch;">Энэ бүх бэлгийг Ирмүүн өгч байна, битгий унагаагаарай ❤️<br>Бас хар нь өөр хүний бэлэг шүү baby</h2>
-  <canvas id="xmas-canvas" width="360" height="480"></canvas>
   <p class="lead" id="xmas-status"></p>
+  <canvas id="xmas-canvas" width="360" height="480"></canvas>
   <button id="xmas-start">Start</button>
   <div class="card" id="xmas-note"></div>
 </section>
@@ -1343,9 +1344,17 @@ const STICK_SCENES = {
     ctx.font = '40px serif'; ctx.fillText('🛷', x, PY);
     if(flash > 0){ ctx.fillStyle = `rgba(232,180,188,${flash})`; ctx.fillRect(0, 0, W, H); flash -= 0.02; }
   }
+  // big centered text on the canvas, so phones see how to start without scrolling
+  function drawMessage(text){
+    ctx.fillStyle = 'rgba(28,3,9,0.55)'; ctx.fillRect(0, H/2 - 34, W, 68);
+    ctx.fillStyle = '#e3cfa0'; ctx.font = 'italic 22px Georgia, serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, W/2, H/2);
+  }
   function end(msg, btnLabel){
     running = false; status.textContent = msg;
     startBtn.textContent = btnLabel; startBtn.hidden = false;
+    draw(); drawMessage(`Tap to ${btnLabel.toLowerCase()} 🎁`);
   }
   function step(t){
     if(!running) return;
@@ -1380,21 +1389,26 @@ const STICK_SCENES = {
 
   function pointer(e){ const r = canvas.getBoundingClientRect(); x = (e.clientX - r.left) * W / r.width; }
   canvas.addEventListener('pointermove', pointer);
-  canvas.addEventListener('pointerdown', e=>{ pointer(e); canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointerdown', e=>{
+    if(!running){ start(); return; }
+    pointer(e); canvas.setPointerCapture(e.pointerId);
+  });
   addEventListener('keydown', e=>{
     if(running && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')){ keys[e.key] = true; e.preventDefault(); }
   });
   addEventListener('keyup', e=>{ keys[e.key] = false; });
 
-  startBtn.addEventListener('click', ()=>{
+  function start(){
     items = []; score = 0; lives = 3; x = W/2; spawnT = 0.4;
     note.style.display = 'none';
     startBtn.hidden = true; running = true;
+    canvas.scrollIntoView({ block:'center', behavior:'smooth' }); // whole game on screen on phones
     last = performance.now(); hud();
     requestAnimationFrame(step);
-  });
-  status.textContent = 'Drag, or use the arrow keys.';
-  draw();
+  }
+  startBtn.addEventListener('click', start);
+  status.textContent = 'Drag your finger, or use the arrow keys.';
+  draw(); drawMessage('Tap here to start 🎁');
 })();
 </script>
 </body>
